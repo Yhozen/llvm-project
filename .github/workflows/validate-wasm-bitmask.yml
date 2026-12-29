@@ -1,0 +1,39 @@
+name: Validate WebAssembly CodeGen
+on:
+  push:
+    branches: [ci/validate-wasm-bitmask-5ef65ea]
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ef65ea0bd973e7d9357d602bfc754d5dd507264
+      - name: Configure WebAssembly LLVM
+        run: |
+          git rev-parse HEAD
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS_RELEASE="-O1 -DNDEBUG" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD=WebAssembly \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF
+      - name: Build LLVM and test dependencies
+        run: cmake --build build --parallel 4 --target llc FileCheck llvm-dwarfdump llvm-mc llvm-readobj llvm-objdump opt llvm-as llvm-dis llvm-link llvm-diff not count split-file llvm-config llvm-profdata
+      - name: Run WebAssembly CodeGen tests
+        run: |
+          set -o pipefail
+          build/bin/llvm-lit -v llvm/test/CodeGen/WebAssembly | tee test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wasm-codegen-tests
+          path: test.log
+          if-no-files-found: ignore
